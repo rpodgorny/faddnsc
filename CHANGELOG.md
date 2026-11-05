@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 ### Security
+- Updated TLS dependencies (rustls 0.23.46, rustls-webpki 0.103.16, webpki-roots 1.0.11) to fix advisories RUSTSEC-2026-0285, -0346, -0348, -0349, -0381 and -0382, including acceptance of distrusted intermediate certificates.
+- Updated quick-xml to 0.42.0 (via plist 1.10.3, macOS only) to fix RUSTSEC-2026-0194 and -0195.
+- Updated netdev to 0.47.0, which drops the unmaintained `paste` crate (RUSTSEC-2024-0436).
 
 ## [11.3.0] - 2026-05-28
 
