@@ -1,0 +1,138 @@
+# Build one .deb per architecture that installs on every supported Debian,
+# Ubuntu and Raspberry Pi OS release.
+#
+# The binaries link against glibc, pinned to the oldest glibc we support
+# (GLIBC_FLOOR) via cargo-zigbuild. glibc is backward compatible, so a binary
+# linked against 2.35 runs on any newer system.
+#
+# armhf is built for ARMv6 (arm-unknown-linux-gnueabihf), not ARMv7, so that it
+# runs on the Raspberry Pi 1 and Zero. ARMv6 code also runs on ARMv7 boards.
+
+name: deb
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Oldest glibc among supported releases: Ubuntu 22.04 jammy.
+  # Raise to 2.36 (Debian 12 bookworm) once jammy reaches end of life.
+  GLIBC_FLOOR: "2.35"
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+          - arch: armhf
+            target: arm-unknown-linux-gnueabihf
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: mlugg/setup-zig@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild,cargo-deb
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo zigbuild --release --locked --target "${{ matrix.target }}.${GLIBC_FLOOR}"
+
+      - name: Check glibc floor
+        run: |
+          bin="target/${{ matrix.target }}/release/faddnsc"
+          max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n1)
+          echo "highest glibc symbol version required: $max"
+          if [ "$(printf '%s\n%s\n' "$max" "$GLIBC_FLOOR" | sort -V | tail -n1)" != "$GLIBC_FLOOR" ]; then
+            echo "::error::binary needs glibc $max, above the floor $GLIBC_FLOOR"
+            exit 1
+          fi
+
+      - name: Check ARMv6 (Raspberry Pi 1)
+        if: matrix.arch == 'armhf'
+        run: |
+          bin="target/${{ matrix.target }}/release/faddnsc"
+          readelf -A "$bin"
+          if ! readelf -A "$bin" | grep -Eq 'Tag_CPU_arch: v6(KZ)?$'; then
+            echo "::error::armhf binary is not ARMv6, it would not run on a Raspberry Pi 1"
+            exit 1
+          fi
+
+      - name: Package
+        run: cargo deb --no-build --locked --target "${{ matrix.target }}" --output target/deb/
+
+      - name: Show package
+        run: |
+          for f in target/deb/*.deb; do
+            echo "== $f"
+            dpkg-deb --info "$f"
+            dpkg-deb --contents "$f"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.arch }}
+          path: target/deb/*.deb
+          if-no-files-found: error
+
+  # Prove the glibc floor on the oldest supported release, for real.
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "debian:12"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-amd64
+      - name: Install and run
+        run: |
+          apt-get update
+          apt-get install -y ./*.deb
+          faddnsc --help
+
+  upload:
+    # Runs for release tags, once the deb repository's upload target is
+    # configured as repository variable DEB_UPLOAD_DEST (e.g.
+    # scp://deb@deb.asterix.cz:2212/pool/) with secrets DEB_SSH_KEY and
+    # DEB_KNOWN_HOSTS.
+    needs: [build, smoke-test]
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DEB_UPLOAD_DEST != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          merge-multiple: true
+      - name: Upload to the deb repository
+        env:
+          DEB_SSH_KEY: ${{ secrets.DEB_SSH_KEY }}
+          DEB_KNOWN_HOSTS: ${{ secrets.DEB_KNOWN_HOSTS }}
+          DEB_UPLOAD_DEST: ${{ vars.DEB_UPLOAD_DEST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEB_SSH_KEY" > ~/.ssh/id_deb
+          chmod 600 ~/.ssh/id_deb
+          printf '%s\n' "$DEB_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          scp -B -i ~/.ssh/id_deb ./*.deb "$DEB_UPLOAD_DEST"
