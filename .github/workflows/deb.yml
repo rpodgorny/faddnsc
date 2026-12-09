@@ -66,6 +66,18 @@ jobs:
             exit 1
           fi
 
+      - name: Check linked libraries are all from libc6
+        # Cargo.toml declares Depends: libc6 only, so nothing else may be linked.
+        run: |
+          bin="target/${{ matrix.target }}/release/faddnsc"
+          needed=$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+          echo "$needed"
+          extra=$(echo "$needed" | grep -Ev '^(libc|libm|libdl|libpthread|librt|libutil|ld-linux[-a-z0-9_.]*)\.so\.[0-9.]+$' || true)
+          if [ -n "$extra" ]; then
+            echo "::error::links libraries outside libc6, add them to depends in Cargo.toml: $extra"
+            exit 1
+          fi
+
       - name: Check ARMv6 (Raspberry Pi 1)
         if: matrix.arch == 'armhf'
         run: |
@@ -85,6 +97,11 @@ jobs:
             echo "== $f"
             dpkg-deb --info "$f"
             dpkg-deb --contents "$f"
+            depends=$(dpkg-deb --field "$f" Depends)
+            case "$depends" in
+              *"libc6 (>= $GLIBC_FLOOR)"*) ;;
+              *) echo "::error::$f: Depends is '$depends', expected libc6 (>= $GLIBC_FLOOR)"; exit 1 ;;
+            esac
           done
 
       - uses: actions/upload-artifact@v4
