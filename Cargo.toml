@@ -8,6 +8,10 @@ authors = ["Radek Podgorny <radek@podgorny.cz>"]
 
 [package.metadata.deb]
 maintainer = "Radek Podgorny <radek@podgorny.cz>"
+# Explicit instead of $auto: cargo-deb can't detect dependencies of a
+# cross-compiled binary and leaves Depends empty. Keep in sync with
+# GLIBC_FLOOR in .github/workflows/deb.yml.
+depends = "libc6 (>= 2.35)"
 assets = [
   ["target/release/faddnsc", "usr/bin/", "755"],
   ["etc/faddnsc.conf", "etc/", "644"],
