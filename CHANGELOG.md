@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 ### Security
+- Updated url to 2.5.9 to fix RUSTSEC-2026-0592.
 
 ## [11.3.1] - 2026-11-05
 
