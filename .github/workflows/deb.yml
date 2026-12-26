@@ -130,26 +130,21 @@ jobs:
           faddnsc --help
 
   upload:
-    # Runs for release tags, once the deb repository's upload target is
-    # configured as repository variable DEB_UPLOAD_DEST (e.g.
-    # scp://deb@deb.asterix.cz:2212/pool/) with secrets DEB_SSH_KEY and
-    # DEB_KNOWN_HOSTS.
+    # Runs for release tags, once the deb repository is configured:
+    # repository variable DEB_UPLOAD_URL (https://deb.asterix.cz) and
+    # secret DEB_UPLOAD_AUTH (user:password for the aptly API's basic auth).
     needs: [build, smoke-test]
-    if: startsWith(github.ref, 'refs/tags/v') && vars.DEB_UPLOAD_DEST != ''
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DEB_UPLOAD_URL != ''
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: deb-*
           merge-multiple: true
+          path: target/deb
       - name: Upload to the deb repository
         env:
-          DEB_SSH_KEY: ${{ secrets.DEB_SSH_KEY }}
-          DEB_KNOWN_HOSTS: ${{ secrets.DEB_KNOWN_HOSTS }}
-          DEB_UPLOAD_DEST: ${{ vars.DEB_UPLOAD_DEST }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEB_SSH_KEY" > ~/.ssh/id_deb
-          chmod 600 ~/.ssh/id_deb
-          printf '%s\n' "$DEB_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          scp -B -i ~/.ssh/id_deb ./*.deb "$DEB_UPLOAD_DEST"
+          DEB_UPLOAD_URL: ${{ vars.DEB_UPLOAD_URL }}
+          DEB_UPLOAD_AUTH: ${{ secrets.DEB_UPLOAD_AUTH }}
+        run: scripts/deb-upload.sh target/deb/*.deb
