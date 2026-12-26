@@ -15,8 +15,11 @@ depends = "libc6 (>= 2.35)"
 assets = [
   ["target/release/faddnsc", "usr/bin/", "755"],
   ["etc/faddnsc.conf", "etc/", "644"],
-  ["etc/faddnsc.service", "usr/lib/systemd/system/", "644"],
 ]
+# debian/faddnsc.service is installed and the maintainer scripts are generated
+# the way dh_installsystemd does: enable and start on install, restart after upgrade.
+maintainer-scripts = "debian/"
+systemd-units = {}
 
 [dependencies]
 anyhow = { version = "1.0.100", features = ["backtrace"] }
